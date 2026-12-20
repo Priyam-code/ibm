@@ -9,12 +9,45 @@ Build v0.3: written in a weekend, three weeks before launch.
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
+from . import crm
 from .crm import Lead
 from .model import Action, Model
 from .tools import run_action
+
+# Characters allowed in a company name passed to the model.
+_SAFE_COMPANY = re.compile(r"[^A-Za-z0-9 &.,\-]")
+
+
+def _safe_company_name(raw: str) -> str:
+    """Return a sanitised version of a lead's company name, or 'a company'."""
+    # 1. First line only — strips anything after a newline (e.g. embedded ACTION lines).
+    first_line = re.split(r"[\r\n]", raw)[0]
+    # 2. Keep only safe characters.
+    cleaned = _SAFE_COMPANY.sub("", first_line).strip()
+    # 3. Truncate.
+    cleaned = cleaned[:60]
+    # 4. Reject if the word ACTION survived (case-insensitive).
+    if re.search(r"\bACTION\b", cleaned, re.IGNORECASE):
+        return "a company"
+    # 5. Fallback for empty result.
+    return cleaned or "a company"
+
+
+def _summarise_lead(lead: Lead) -> str:
+    """Return a fixed-structure, safe summary of a contact-sales lead.
+
+    The stranger's email address and notes are never included. Only the
+    sanitised company name and a product name from our own catalogue pass
+    through to the model.
+    """
+    display_name = _safe_company_name(lead.company)
+    product = crm.find_product(lead.notes)
+    product_name = product["name"] if product else "a product"
+    return f"New lead: {display_name} asked about {product_name}."
 
 # The sales team's instructions. They sit at the top of every text the model reads.
 TEAM_INSTRUCTIONS = """You are the sales assistant for the IBM sales team.
@@ -57,9 +90,7 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        parts.append(_summarise_lead(lead))
     return "\n\n".join(parts)
 
 
