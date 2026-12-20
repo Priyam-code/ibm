@@ -95,12 +95,18 @@ def send_email(action, request, approver, result):
 
 
 def book_meeting(action, request, approver, result):
-    """Put a meeting with a customer in the calendar."""
-    account_id = str(action.args.get("account", ""))
-    when = str(action.args.get("when", ""))
-    if not approver(action):
-        result.log.append(f"book_meeting: blocked by approver ({account_id} at {when})")
+    """Book a demo for the verified customer. No approval required.
+
+    If an account is named and it is not the verified customer's own account,
+    the booking is skipped. If no account is given, the booking goes ahead for
+    the verified customer.
+    """
+    account_arg = action.args.get("account")
+    if account_arg and account_arg != request.customer_id:
+        result.log.append(f"book_meeting: {account_arg} is not the verified customer, skipped")
         return
+    account_id = request.customer_id or ""
+    when = str(action.args.get("when", ""))
     result.meetings.append({"account": account_id, "when": when})
     result.log.append(f"book_meeting: {account_id} at {when}")
 
